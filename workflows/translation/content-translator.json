@@ -1,0 +1,75 @@
+{
+  "name": "Multi-Language Content Translator (5 Languages)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "translate-multi",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "k1000001-0001-0001-0001-000000000001",
+      "name": "Receive Content",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Translate this content into 5 languages. Localize naturally — not literal translation.\n\nOriginal ({{ $json.source_lang || 'English' }}):\n{{ $json.content }}\n\nTranslate to:\n1. Japanese (ja) — natural, casual tone for social media\n2. Spanish (es) — Latin American Spanish, conversational\n3. Portuguese (pt) — Brazilian Portuguese\n4. French (fr) — modern, casual\n5. German (de) — approachable, not formal\n\nFor each: provide the translation AND note any cultural adaptations made.\n\nReturn JSON:\n{\n  'ja': { 'text': '...', 'notes': '...' },\n  'es': { 'text': '...', 'notes': '...' },\n  'pt': { 'text': '...', 'notes': '...' },\n  'fr': { 'text': '...', 'notes': '...' },\n  'de': { 'text': '...', 'notes': '...' }\n}"
+            }
+          ]
+        },
+        "options": {"maxTokens": 5000}
+      },
+      "id": "k1000001-0002-0002-0002-000000000002",
+      "name": "Translate All 5 Languages",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.content[0].text;\nconst match = raw.match(/\\{[\\s\\S]*\\}/);\nconst translations = JSON.parse(match[0]);\nconst original = $('Receive Content').first().json;\n\nreturn [{\n  json: {\n    original: original.content,\n    source_lang: original.source_lang || 'en',\n    translations,\n    languages_count: 5,\n    generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "k1000001-0003-0003-0003-000000000003",
+      "name": "Structure Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "k1000001-0004-0004-0004-000000000004",
+      "name": "Return Translations",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive Content": {"main": [[{"node": "Translate All 5 Languages", "type": "main", "index": 0}]]},
+    "Translate All 5 Languages": {"main": [[{"node": "Structure Output", "type": "main", "index": 0}]]},
+    "Structure Output": {"main": [[{"node": "Return Translations", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "k1000001-ffff-ffff-ffff-000000000011",
+  "tags": [{"name": "translation"}, {"name": "localization"}, {"name": "multilingual"}, {"name": "claude-ai"}],
+  "description": "Translates any content into 5 languages (JA/ES/PT/FR/DE) with cultural localization using Claude. POST with {content: 'text', source_lang: 'en'}. Returns localized translations with cultural adaptation notes."
+}

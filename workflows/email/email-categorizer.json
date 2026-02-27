@@ -1,0 +1,124 @@
+{
+  "name": "Smart Email Categorizer & Priority Inbox",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {"item": [{"mode": "everyMinute"}]},
+        "filters": {"readStatus": "unread", "labels": ["INBOX"]}
+      },
+      "id": "n1000001-0001-0001-0001-000000000001",
+      "name": "Gmail New Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-haiku-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Categorize this email quickly.\n\nFrom: {{ $json.from }}\nSubject: {{ $json.subject }}\nSnippet: {{ $json.snippet }}\n\nReturn JSON only:\n{\n  'category': 'PARTNERSHIP|SPONSORSHIP|SUPPORT|FAN_MAIL|NEWSLETTER|SPAM|PERSONAL|BUSINESS|LEGAL|OTHER',\n  'priority': 'URGENT|HIGH|MEDIUM|LOW',\n  'requires_response': true|false,\n  'response_deadline': 'immediate|24h|week|none',\n  'one_line_summary': '10 words max',\n  'label': 'gmail label name to apply'\n}"
+            }
+          ]
+        },
+        "options": {"maxTokens": 200}
+      },
+      "id": "n1000001-0002-0002-0002-000000000002",
+      "name": "AI Categorize (Haiku)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $('AI Categorize (Haiku)').first().json.content[0].text;\nconst match = raw.match(/\\{[\\s\\S]*\\}/);\nconst cat = JSON.parse(match[0]);\nconst email = $('Gmail New Email').first().json;\n\nreturn [{\n  json: {\n    ...cat,\n    email_id: email.id,\n    thread_id: email.threadId,\n    from: email.from,\n    subject: email.subject\n  }\n}];"
+      },
+      "id": "n1000001-0003-0003-0003-000000000003",
+      "name": "Parse Category",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resource": "label",
+        "operation": "addLabel",
+        "messageId": "={{ $json.email_id }}",
+        "labelIds": ["={{ $json.label }}"]
+      },
+      "id": "n1000001-0004-0004-0004-000000000004",
+      "name": "Apply Gmail Label",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [900, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2"
+        }
+      },
+      "notes": "Create matching labels in Gmail first"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {"id": "c1", "leftValue": "={{ $json.priority }}", "rightValue": "URGENT", "operator": {"type": "string", "operation": "equals"}}
+          ]
+        }
+      },
+      "id": "n1000001-0005-0005-0005-000000000005",
+      "name": "Is Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "channel": "urgent-emails",
+        "text": "🚨 *URGENT EMAIL*\n*From:* {{ $json.from }}\n*Subject:* {{ $json.subject }}\n*Category:* {{ $json.category }}\n*Summary:* {{ $json.one_line_summary }}\n*Respond by:* {{ $json.response_deadline }}",
+        "otherOptions": {}
+      },
+      "id": "n1000001-0006-0006-0006-000000000006",
+      "name": "Urgent Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1340, 200],
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail New Email": {"main": [[{"node": "AI Categorize (Haiku)", "type": "main", "index": 0}]]},
+    "AI Categorize (Haiku)": {"main": [[{"node": "Parse Category", "type": "main", "index": 0}]]},
+    "Parse Category": {"main": [[{"node": "Apply Gmail Label", "type": "main", "index": 0}]]},
+    "Apply Gmail Label": {"main": [[{"node": "Is Urgent?", "type": "main", "index": 0}]]},
+    "Is Urgent?": {
+      "main": [
+        [{"node": "Urgent Slack Alert", "type": "main", "index": 0}],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "n1000001-ffff-ffff-ffff-000000000014",
+  "tags": [{"name": "email"}, {"name": "gmail"}, {"name": "productivity"}, {"name": "inbox-zero"}],
+  "description": "Monitors Gmail inbox, uses Claude Haiku to categorize and prioritize every email instantly, applies Gmail labels automatically, and sends Slack alerts for urgent emails. Achieves inbox zero without manual sorting."
+}

@@ -1,0 +1,101 @@
+{
+  "name": "Social Media Auto-Scheduler (Buffer + AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "weeks", "weeksInterval": 1, "triggerAtDay": 0, "triggerAtHour": 20}]
+        }
+      },
+      "id": "l1000001-0001-0001-0001-000000000001",
+      "name": "Sunday 8PM — Batch Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Content Queue",
+          "mode": "name"
+        },
+        "filterByFormula": "AND({Status}='approved', {Scheduled Date}='')",
+        "sort": [{"field": "Priority", "direction": "desc"}]
+      },
+      "id": "l1000001-0002-0002-0002-000000000002",
+      "name": "Get Approved Content",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [460, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-haiku-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Optimize this content for {{ $json.Platform }} and suggest the best posting time.\n\nOriginal content: {{ $json.Content }}\nPlatform: {{ $json.Platform }}\nTarget audience: AI automation beginners and freelancers\n\nOptimize for:\n- Platform-specific format and length\n- Best hashtags ({{ $json.Platform === 'Twitter' ? '2-3 hashtags' : '5-10 hashtags' }})\n- Hook in first line\n- CTA at end\n- Best time to post (EST timezone)\n\nReturn JSON: { optimized_content: str, hashtags: [], post_time: 'HH:MM EST', day: 'Mon-Sun' }"
+            }
+          ]
+        },
+        "options": {"maxTokens": 600}
+      },
+      "id": "l1000001-0003-0003-0003-000000000003",
+      "name": "AI Optimize per Platform",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [680, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.bufferapp.com/1/updates/create.json",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {"name": "access_token", "value": "={{ $env.BUFFER_ACCESS_TOKEN }}"},
+            {"name": "profile_ids[]", "value": "={{ $env.BUFFER_PROFILE_ID }}"},
+            {"name": "text", "value": "={{ JSON.parse($json.content[0].text).optimized_content }}"},
+            {"name": "scheduled_at", "value": "={{ new Date().toISOString() }}"}
+          ]
+        }
+      },
+      "id": "l1000001-0004-0004-0004-000000000004",
+      "name": "Schedule in Buffer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "notes": "Set BUFFER_ACCESS_TOKEN and BUFFER_PROFILE_ID. Get from buffer.com/developers"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Sunday 8PM — Batch Schedule": {"main": [[{"node": "Get Approved Content", "type": "main", "index": 0}]]},
+    "Get Approved Content": {"main": [[{"node": "AI Optimize per Platform", "type": "main", "index": 0}]]},
+    "AI Optimize per Platform": {"main": [[{"node": "Schedule in Buffer", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "l1000001-ffff-ffff-ffff-000000000012",
+  "tags": [{"name": "social-media"}, {"name": "scheduling"}, {"name": "buffer"}, {"name": "automation"}],
+  "description": "Every Sunday evening, pulls approved content from Airtable queue, uses Claude Haiku to optimize for each platform and suggest best posting times, then schedules via Buffer. Requires Buffer account + API token."
+}

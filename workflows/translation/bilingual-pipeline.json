@@ -1,0 +1,139 @@
+{
+  "name": "Japanese ↔ English Bilingual Content Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "translate-content",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e1000001-0001-0001-0001-000000000001",
+      "name": "Receive Content",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are an expert Japanese-English translator and content localizer. Translate and localize the following content.\n\nSource Language: {{ $json.source_lang || 'ja' }}\nTarget Language: {{ $json.target_lang || 'en' }}\nContent Type: {{ $json.content_type || 'general' }}\nOriginal Content:\n{{ $json.content }}\n\nInstructions:\n1. Translate with natural, native-sounding {{ $json.target_lang || 'en' }} language\n2. Preserve the original meaning and tone\n3. Adapt cultural references for the target audience\n4. For Japanese→English: Make it engaging for global audience, not literal translation\n5. For English→Japanese: Use appropriate keigo/casual based on content_type\n6. Provide 3 alternative phrasings for the title/headline\n\nReturn JSON:\n{\n  'translated': 'full translated text',\n  'title_alternatives': ['option1', 'option2', 'option3'],\n  'cultural_notes': 'any cultural adaptations made',\n  'readability_score': 'easy/medium/advanced',\n  'estimated_speaking_time_seconds': 0\n}"
+            }
+          ]
+        },
+        "options": {"maxTokens": 4000}
+      },
+      "id": "e1000001-0002-0002-0002-000000000002",
+      "name": "Claude Translation",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 200],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api-free.deepl.com/v2/translate",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {"name": "auth_key", "value": "={{ $env.DEEPL_API_KEY }}"},
+            {"name": "text", "value": "={{ $('Receive Content').first().json.content }}"},
+            {"name": "source_lang", "value": "={{ ($('Receive Content').first().json.source_lang || 'JA').toUpperCase() }}"},
+            {"name": "target_lang", "value": "={{ ($('Receive Content').first().json.target_lang || 'EN-US').toUpperCase() }}"}
+          ]
+        }
+      },
+      "id": "e1000001-0003-0003-0003-000000000003",
+      "name": "DeepL Cross-Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 400],
+      "notes": "Cross-checks with DeepL for accuracy. Set DEEPL_API_KEY in environment variables."
+    },
+    {
+      "parameters": {
+        "jsCode": "const claudeRaw = $('Claude Translation').first().json.content[0].text;\nconst claudeMatch = claudeRaw.match(/\\{[\\s\\S]*\\}/);\nconst claude = JSON.parse(claudeMatch[0]);\nconst deepl = $('DeepL Cross-Check').first().json.translations[0].text;\nconst original = $('Receive Content').first().json;\n\nreturn [{\n  json: {\n    original_content: original.content,\n    source_lang: original.source_lang || 'ja',\n    target_lang: original.target_lang || 'en',\n    claude_translation: claude.translated,\n    deepl_translation: deepl,\n    title_alternatives: claude.title_alternatives,\n    cultural_notes: claude.cultural_notes,\n    readability: claude.readability_score,\n    speaking_time_seconds: claude.estimated_speaking_time_seconds,\n    ready_for_elevenlabs: true\n  }\n}];"
+      },
+      "id": "e1000001-0004-0004-0004-000000000004",
+      "name": "Merge & Compare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/{{ $env.ELEVENLABS_VOICE_ID }}",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "xi-api-key", "value": "={{ $env.ELEVENLABS_API_KEY }}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {"name": "text", "value": "={{ $json.claude_translation }}"},
+            {"name": "model_id", "value": "eleven_multilingual_v2"},
+            {"name": "voice_settings", "value": "={ \"stability\": 0.5, \"similarity_boost\": 0.75 }"}
+          ]
+        }
+      },
+      "id": "e1000001-0005-0005-0005-000000000005",
+      "name": "Generate Voice (ElevenLabs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "notes": "Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID env vars. Returns audio binary."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, translations: { claude: $node['Merge & Compare'].json.claude_translation, deepl: $node['Merge & Compare'].json.deepl_translation }, alternatives: $node['Merge & Compare'].json.title_alternatives, voice_generated: true, speaking_time: $node['Merge & Compare'].json.speaking_time_seconds } }}"
+      },
+      "id": "e1000001-0006-0006-0006-000000000006",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive Content": {
+      "main": [
+        [
+          {"node": "Claude Translation", "type": "main", "index": 0},
+          {"node": "DeepL Cross-Check", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Claude Translation": {
+      "main": [[{"node": "Merge & Compare", "type": "main", "index": 0}]]
+    },
+    "DeepL Cross-Check": {
+      "main": [[{"node": "Merge & Compare", "type": "main", "index": 0}]]
+    },
+    "Merge & Compare": {
+      "main": [[{"node": "Generate Voice (ElevenLabs)", "type": "main", "index": 0}]]
+    },
+    "Generate Voice (ElevenLabs)": {
+      "main": [[{"node": "Return Result", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "e1000001-ffff-ffff-ffff-000000000005",
+  "tags": [{"name": "translation"}, {"name": "japanese"}, {"name": "elevenlabs"}, {"name": "bilingual"}],
+  "description": "THE core workflow for Japanese creators. Translates content (JA→EN or EN→JA) using both Claude AI and DeepL for accuracy comparison, then optionally generates English voiceover via ElevenLabs. Perfect for creating English content from Japanese scripts."
+}

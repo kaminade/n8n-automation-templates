@@ -1,0 +1,149 @@
+{
+  "name": "Lead Capture & AI Scoring → Airtable CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "capture-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "h1000001-0001-0001-0001-000000000001",
+      "name": "Lead Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "notes": "Connect this webhook to your form (Typeform, Tally, Webflow, etc.)"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-haiku-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Score this lead for an AI automation course/community (price: $77-$300/month).\n\nLead data:\nName: {{ $json.name }}\nEmail: {{ $json.email }}\nCompany: {{ $json.company || 'N/A' }}\nRole: {{ $json.role || 'N/A' }}\nMessage/Reason for joining: {{ $json.message || 'N/A' }}\nReferral source: {{ $json.source || 'N/A' }}\n\nScore 1-10 on:\n- Budget fit (based on company/role signals)\n- Intent (how serious are they)\n- Fit (does their background match ideal customer)\n\nReturn JSON: { budget_score: 0-10, intent_score: 0-10, fit_score: 0-10, total_score: 0-10, tier: 'HOT/WARM/COLD', recommended_action: 'string', personalized_intro: 'string (first email opener, 2 sentences, specific to their situation)' }"
+            }
+          ]
+        },
+        "options": {"maxTokens": 500}
+      },
+      "id": "h1000001-0002-0002-0002-000000000002",
+      "name": "AI Lead Scoring",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $('AI Lead Scoring').first().json.content[0].text;\nconst match = raw.match(/\\{[\\s\\S]*\\}/);\nconst score = JSON.parse(match[0]);\nconst lead = $('Lead Form Webhook').first().json;\n\nreturn [{\n  json: {\n    Name: lead.name,\n    Email: lead.email,\n    Company: lead.company || '',\n    Role: lead.role || '',\n    Message: lead.message || '',\n    Source: lead.source || 'direct',\n    'Budget Score': score.budget_score,\n    'Intent Score': score.intent_score,\n    'Fit Score': score.fit_score,\n    'Total Score': score.total_score,\n    Tier: score.tier,\n    'Recommended Action': score.recommended_action,\n    'Personalized Intro': score.personalized_intro,\n    Status: 'New',\n    'Created At': new Date().toISOString()\n  }\n}];"
+      },
+      "id": "h1000001-0003-0003-0003-000000000003",
+      "name": "Format for CRM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        }
+      },
+      "id": "h1000001-0004-0004-0004-000000000004",
+      "name": "Add to Airtable CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [900, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Format for CRM').first().json.Tier }}",
+              "rightValue": "HOT",
+              "operator": {"type": "string", "operation": "equals"}
+            }
+          ]
+        }
+      },
+      "id": "h1000001-0005-0005-0005-000000000005",
+      "name": "Is HOT Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "channel": "hot-leads",
+        "text": "🔥 *HOT LEAD ALERT*\n*{{ $('Format for CRM').first().json.Name }}* (Score: {{ $('Format for CRM').first().json['Total Score'] }}/10)\n*Role:* {{ $('Format for CRM').first().json.Role }} @ {{ $('Format for CRM').first().json.Company }}\n*Source:* {{ $('Format for CRM').first().json.Source }}\n*Action:* {{ $('Format for CRM').first().json['Recommended Action'] }}\n*Opening line:* _{{ $('Format for CRM').first().json['Personalized Intro'] }}_",
+        "otherOptions": {}
+      },
+      "id": "h1000001-0006-0006-0006-000000000006",
+      "name": "Alert: Hot Lead!",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1340, 200],
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, message: 'Thank you! We will be in touch soon.' } }}"
+      },
+      "id": "h1000001-0007-0007-0007-000000000007",
+      "name": "Confirm to Lead",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1340, 400]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Lead Form Webhook": {"main": [[{"node": "AI Lead Scoring", "type": "main", "index": 0}]]},
+    "AI Lead Scoring": {"main": [[{"node": "Format for CRM", "type": "main", "index": 0}]]},
+    "Format for CRM": {"main": [[{"node": "Add to Airtable CRM", "type": "main", "index": 0}]]},
+    "Add to Airtable CRM": {"main": [[{"node": "Is HOT Lead?", "type": "main", "index": 0}]]},
+    "Is HOT Lead?": {
+      "main": [
+        [{"node": "Alert: Hot Lead!", "type": "main", "index": 0}],
+        [{"node": "Confirm to Lead", "type": "main", "index": 0}]
+      ]
+    },
+    "Alert: Hot Lead!": {"main": [[{"node": "Confirm to Lead", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "h1000001-ffff-ffff-ffff-000000000008",
+  "tags": [{"name": "business"}, {"name": "crm"}, {"name": "lead-scoring"}, {"name": "airtable"}],
+  "description": "Captures leads from any form webhook, uses Claude Haiku to score and segment leads (HOT/WARM/COLD), saves to Airtable CRM, and sends Slack alert for hot leads with a personalized opening line."
+}

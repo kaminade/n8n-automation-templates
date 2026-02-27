@@ -1,0 +1,161 @@
+{
+  "name": "YouTube to Newsletter (Claude AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "youtube-to-newsletter",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://www.youtube.com/watch?v={{ $json.videoId }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0002-0002-0002-000000000002",
+      "name": "Get YouTube Transcript",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "notes": "Connect to YouTube Data API v3 or use a transcript service. Add your YouTube API key in credentials."
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are an expert newsletter writer. Convert the following YouTube video transcript into an engaging newsletter issue.\n\nTranscript:\n{{ $json.transcript }}\n\nRequirements:\n- Subject line (max 60 chars, curiosity-driven)\n- Preview text (max 100 chars)\n- Introduction (2-3 sentences, hook the reader)\n- Main content (3-5 key takeaways with explanations)\n- Actionable tip section (1 specific thing readers can do today)\n- Call-to-action (subscribe to channel or join community)\n- Tone: conversational, informative, not salesy\n\nFormat as JSON with keys: subject, preview, intro, takeaways, action_tip, cta"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 2000
+        }
+      },
+      "id": "a1b2c3d4-0003-0003-0003-000000000003",
+      "name": "Generate Newsletter with Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [680, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = JSON.parse($input.first().json.content[0].text);\nreturn [{\n  json: {\n    subject: content.subject,\n    preview: content.preview,\n    body: `${content.intro}\\n\\n## Key Takeaways\\n${content.takeaways.map((t, i) => `${i+1}. **${t.title}**\\n${t.explanation}`).join('\\n\\n')}\\n\\n## Your Action for Today\\n${content.action_tip}\\n\\n---\\n${content.cta}`\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0004-0004-0004-000000000004",
+      "name": "Format Newsletter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.beehiiv.com/v2/publications/{{ $env.BEEHIIV_PUBLICATION_ID }}/posts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.BEEHIIV_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "subject",
+              "value": "={{ $json.subject }}"
+            },
+            {
+              "name": "preview_text",
+              "value": "={{ $json.preview }}"
+            },
+            {
+              "name": "content.free",
+              "value": "={{ $json.body }}"
+            },
+            {
+              "name": "status",
+              "value": "draft"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0005-0005-0005-000000000005",
+      "name": "Create Beehiiv Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 300],
+      "notes": "Creates a draft in Beehiiv. Set BEEHIIV_PUBLICATION_ID and BEEHIIV_API_KEY in n8n environment variables."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, post_id: $json.data.id, subject: $node['Format Newsletter'].json.subject } }}"
+      },
+      "id": "a1b2c3d4-0006-0006-0006-000000000006",
+      "name": "Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1340, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [[{"node": "Get YouTube Transcript", "type": "main", "index": 0}]]
+    },
+    "Get YouTube Transcript": {
+      "main": [[{"node": "Generate Newsletter with Claude", "type": "main", "index": 0}]]
+    },
+    "Generate Newsletter with Claude": {
+      "main": [[{"node": "Format Newsletter", "type": "main", "index": 0}]]
+    },
+    "Format Newsletter": {
+      "main": [[{"node": "Create Beehiiv Draft", "type": "main", "index": 0}]]
+    },
+    "Create Beehiiv Draft": {
+      "main": [[{"node": "Response", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a1b2c3d4-ffff-ffff-ffff-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {"name": "content-creation"},
+    {"name": "youtube"},
+    {"name": "newsletter"},
+    {"name": "claude-ai"}
+  ],
+  "description": "Automatically converts a YouTube video transcript into a formatted newsletter draft and saves it to Beehiiv. Trigger with a POST request containing {videoId: 'xxxxx'}. Requires: Anthropic API key, Beehiiv API key.",
+  "setupInstructions": [
+    "1. Add your Anthropic API credentials in n8n (Settings > Credentials > New > Anthropic)",
+    "2. Set BEEHIIV_PUBLICATION_ID env var (find in Beehiiv dashboard > Settings)",
+    "3. Set BEEHIIV_API_KEY env var (Beehiiv > Settings > API)",
+    "4. Update the YouTube transcript node to use YouTube Data API v3 or a transcript service like youtube-transcript-api",
+    "5. Test with: POST /webhook/youtube-to-newsletter with body {videoId: 'dQw4w9WgXcQ'}"
+  ]
+}

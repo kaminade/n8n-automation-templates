@@ -1,0 +1,98 @@
+{
+  "name": "Auto-Subtitle Generator (Multi-Language)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-subtitles",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "p1000001-0001-0001-0001-000000000001",
+      "name": "Video Upload Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "notes": "POST with {video_url: 'https://...', languages: ['en', 'ja', 'es']}"
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{"name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}"}]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {"name": "model", "value": "whisper-1"},
+            {"name": "response_format", "value": "srt"},
+            {"name": "language", "value": "={{ $json.source_language || 'ja' }}"}
+          ]
+        }
+      },
+      "id": "p1000001-0002-0002-0002-000000000002",
+      "name": "Whisper → SRT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Translate and adapt this SRT subtitle file into {{ $('Video Upload Trigger').first().json.target_language || 'English' }}.\n\nOriginal SRT:\n{{ $json.data }}\n\nRules:\n1. Preserve all timestamp codes exactly (do NOT modify them)\n2. Translate naturally, not literally — sound native in target language\n3. Keep subtitle lines short (max 42 chars per line)\n4. Split long sentences across 2 lines with \\n\n5. Preserve technical terms (n8n, Make.com, API, etc.)\n\nReturn the complete translated SRT file, nothing else."
+            }
+          ]
+        },
+        "options": {"maxTokens": 8000}
+      },
+      "id": "p1000001-0003-0003-0003-000000000003",
+      "name": "Translate SRT",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [680, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "responseBinaryPropertyName": "data",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {"name": "Content-Type", "value": "text/plain"},
+              {"name": "Content-Disposition", "value": "attachment; filename=subtitles_{{ $('Video Upload Trigger').first().json.target_language || 'en' }}.srt"}
+            ]
+          }
+        }
+      },
+      "id": "p1000001-0004-0004-0004-000000000004",
+      "name": "Return SRT File",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Video Upload Trigger": {"main": [[{"node": "Whisper → SRT", "type": "main", "index": 0}]]},
+    "Whisper → SRT": {"main": [[{"node": "Translate SRT", "type": "main", "index": 0}]]},
+    "Translate SRT": {"main": [[{"node": "Return SRT File", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "p1000001-ffff-ffff-ffff-000000000016",
+  "tags": [{"name": "content-creation"}, {"name": "subtitles"}, {"name": "youtube"}, {"name": "translation"}],
+  "description": "Upload a video file, get back translated SRT subtitle files. Uses Whisper for transcription and Claude for natural translation. Perfect for Japanese creators making multilingual YouTube content."
+}

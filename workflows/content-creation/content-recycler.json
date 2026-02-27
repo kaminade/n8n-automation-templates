@@ -1,0 +1,125 @@
+{
+  "name": "Content Recycler — 1 Video → 10 Pieces",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "recycle-content",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0001-0001-0001-000000000001",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are a content repurposing expert. Take this video transcript/content and transform it into 10 different content pieces optimized for different platforms.\n\nOriginal Content:\n{{ $json.content }}\nTopic: {{ $json.topic }}\n\nCreate exactly these 10 pieces:\n1. Twitter/X thread (8-10 tweets, each max 280 chars)\n2. LinkedIn post (professional tone, 150-300 words)\n3. Instagram caption (engaging, with emoji, hashtags)\n4. TikTok script (15-30 second hook + body)\n5. Medium article outline (title + 5 section headers + key points)\n6. Email newsletter (subject + 200 word body)\n7. Reddit post (r/automation style, value-first)\n8. YouTube Shorts script (60 seconds max)\n9. Quora answer (detailed, helpful, 300 words)\n10. Pinterest description (SEO-optimized, 100 words)\n\nReturn as JSON with keys: twitter_thread (array), linkedin, instagram, tiktok, medium_outline, email, reddit, youtube_short, quora, pinterest"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 4000
+        }
+      },
+      "id": "b1b2c3d4-0002-0002-0002-000000000002",
+      "name": "Generate 10 Content Pieces",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.content[0].text;\nlet content;\ntry {\n  content = JSON.parse(raw);\n} catch(e) {\n  const match = raw.match(/\\{[\\s\\S]*\\}/);\n  content = JSON.parse(match[0]);\n}\n\nconst timestamp = new Date().toISOString();\nconst topic = $('Webhook Trigger').first().json.topic;\n\nreturn [{\n  json: {\n    ...content,\n    metadata: {\n      original_topic: topic,\n      generated_at: timestamp,\n      pieces_count: 10\n    }\n  }\n}];"
+      },
+      "id": "b1b2c3d4-0003-0003-0003-000000000003",
+      "name": "Parse & Structure Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "base": {
+          "__rl": true,
+          "value": "={{ $env.AIRTABLE_BASE_ID }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Content Library",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": ["topic"],
+          "schema": []
+        }
+      },
+      "id": "b1b2c3d4-0004-0004-0004-000000000004",
+      "name": "Save to Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [900, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable API"
+        }
+      },
+      "notes": "Optional: Save to Airtable for content management. Skip this node if you don't use Airtable."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, pieces_generated: 10, topic: $node['Webhook Trigger'].json.topic, content: $node['Parse & Structure Output'].json } }}"
+      },
+      "id": "b1b2c3d4-0005-0005-0005-000000000005",
+      "name": "Return All Content",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{"node": "Generate 10 Content Pieces", "type": "main", "index": 0}]]
+    },
+    "Generate 10 Content Pieces": {
+      "main": [[{"node": "Parse & Structure Output", "type": "main", "index": 0}]]
+    },
+    "Parse & Structure Output": {
+      "main": [[{"node": "Save to Airtable", "type": "main", "index": 0}]]
+    },
+    "Save to Airtable": {
+      "main": [[{"node": "Return All Content", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b1b2c3d4-ffff-ffff-ffff-000000000002",
+  "tags": [
+    {"name": "content-creation"},
+    {"name": "repurposing"},
+    {"name": "social-media"},
+    {"name": "claude-ai"}
+  ],
+  "description": "Transform any content into 10 platform-optimized pieces. Send a POST with {content: 'your text', topic: 'topic name'}. Returns Twitter thread, LinkedIn, Instagram, TikTok, Medium outline, Email, Reddit, YouTube Short, Quora, and Pinterest content."
+}

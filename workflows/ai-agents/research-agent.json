@@ -1,0 +1,98 @@
+{
+  "name": "AI Research Agent (Claude + Web Search)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "research",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "j1000001-0001-0001-0001-000000000001",
+      "name": "Research Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://google.serper.dev/search",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "X-API-KEY", "value": "={{ $env.SERPER_API_KEY }}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { q: $json.topic + ' ' + ($json.year || new Date().getFullYear()), num: 10 } }}"
+      },
+      "id": "j1000001-0002-0002-0002-000000000002",
+      "name": "Web Search (Serper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "notes": "Get free Serper API key at serper.dev. 2,500 free searches/month."
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $json.organic || [];\nconst formatted = results.slice(0, 8).map(r => `Title: ${r.title}\\nSnippet: ${r.snippet}\\nURL: ${r.link}`).join('\\n\\n');\nconst topic = $('Research Request').first().json.topic;\nconst depth = $('Research Request').first().json.depth || 'summary';\nconst output_format = $('Research Request').first().json.output_format || 'markdown';\n\nreturn [{ json: { search_results: formatted, topic, depth, output_format, result_count: results.length } }];"
+      },
+      "id": "j1000001-0003-0003-0003-000000000003",
+      "name": "Format Search Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are an expert research assistant. Research this topic thoroughly.\n\nTopic: {{ $json.topic }}\nDepth: {{ $json.depth }} (summary=500 words, detailed=1500 words, comprehensive=3000 words)\nOutput Format: {{ $json.output_format }}\n\nSearch Results:\n{{ $json.search_results }}\n\nCreate a well-structured research report:\n1. Executive Summary (3-5 sentences)\n2. Key Findings (5-8 bullet points with data/facts)\n3. Main Section (based on depth level)\n4. Contradictions or debates in the field\n5. Practical implications\n6. Sources cited\n7. Gaps in current knowledge / areas for further research\n\nBe specific, cite sources, flag uncertain information. Target audience: Non-technical content creators."
+            }
+          ]
+        },
+        "options": {"maxTokens": 6000}
+      },
+      "id": "j1000001-0004-0004-0004-000000000004",
+      "name": "Claude Research Agent",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [900, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, topic: $('Research Request').first().json.topic, research: $json.content[0].text, sources_searched: $('Format Search Results').first().json.result_count } }}"
+      },
+      "id": "j1000001-0005-0005-0005-000000000005",
+      "name": "Return Research",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Research Request": {"main": [[{"node": "Web Search (Serper)", "type": "main", "index": 0}]]},
+    "Web Search (Serper)": {"main": [[{"node": "Format Search Results", "type": "main", "index": 0}]]},
+    "Format Search Results": {"main": [[{"node": "Claude Research Agent", "type": "main", "index": 0}]]},
+    "Claude Research Agent": {"main": [[{"node": "Return Research", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "j1000001-ffff-ffff-ffff-000000000010",
+  "tags": [{"name": "ai-agents"}, {"name": "research"}, {"name": "claude-ai"}, {"name": "web-search"}],
+  "description": "Autonomous research agent. POST with {topic: 'your topic', depth: 'summary|detailed|comprehensive', output_format: 'markdown'}. Searches the web via Serper, then uses Claude to synthesize a structured research report. Requires SERPER_API_KEY env var."
+}

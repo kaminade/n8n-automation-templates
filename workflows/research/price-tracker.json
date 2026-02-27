@@ -1,0 +1,119 @@
+{
+  "name": "Product Price Tracker & Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "hours", "hoursInterval": 12}]
+        }
+      },
+      "id": "o1000001-0001-0001-0001-000000000001",
+      "name": "Check Every 12 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add products to track here\nconst products = [\n  { name: 'n8n Cloud Pro', url: 'https://n8n.io/pricing', selector: '.price', target_price: 20 },\n  { name: 'ElevenLabs Starter', url: 'https://elevenlabs.io/pricing', selector: '[data-price]', target_price: 5 },\n  { name: 'Beehiiv Scale', url: 'https://www.beehiiv.com/pricing', selector: '.pricing-amount', target_price: 42 }\n];\nreturn products.map(p => ({ json: p }));"
+      },
+      "id": "o1000001-0002-0002-0002-000000000002",
+      "name": "Products to Track",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "notes": "Edit this list to track different products"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {"response": {"response": {"responseFormat": "text"}}}
+      },
+      "id": "o1000001-0003-0003-0003-000000000003",
+      "name": "Fetch Price Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-haiku-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Extract the current price from this webpage HTML.\n\nProduct: {{ $('Products to Track').first().json.name }}\nExpected selector: {{ $('Products to Track').first().json.selector }}\n\nHTML (first 5000 chars):\n{{ $json.data.substring(0, 5000) }}\n\nReturn JSON only: { price: number_or_null, currency: 'USD|EUR|JPY', billing: 'monthly|yearly|one-time|unknown', found: true|false }"
+            }
+          ]
+        },
+        "options": {"maxTokens": 100}
+      },
+      "id": "o1000001-0004-0004-0004-000000000004",
+      "name": "Extract Price (AI)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [900, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $('Extract Price (AI)').first().json.content[0].text;\nconst match = raw.match(/\\{[\\s\\S]*\\}/);\nconst priceData = JSON.parse(match[0]);\nconst product = $('Products to Track').first().json;\n\nconst priceChanged = priceData.found && priceData.price !== null && priceData.price <= product.target_price;\n\nreturn [{\n  json: {\n    product_name: product.name,\n    url: product.url,\n    current_price: priceData.price,\n    currency: priceData.currency,\n    billing: priceData.billing,\n    target_price: product.target_price,\n    is_at_target: priceChanged,\n    checked_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "o1000001-0005-0005-0005-000000000005",
+      "name": "Check vs Target",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [{"id": "c1", "leftValue": "={{ $json.is_at_target }}", "rightValue": true, "operator": {"type": "boolean", "operation": "true"}}]
+        }
+      },
+      "id": "o1000001-0006-0006-0006-000000000006",
+      "name": "Price Hit Target?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "channel": "price-alerts",
+        "text": "💰 *PRICE ALERT*\n*{{ $json.product_name }}* is now ${{ $json.current_price }}/{{ $json.billing }}\nTarget was: ${{ $json.target_price }}\n→ {{ $json.url }}",
+        "otherOptions": {}
+      },
+      "id": "o1000001-0007-0007-0007-000000000007",
+      "name": "Send Price Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1560, 200],
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Check Every 12 Hours": {"main": [[{"node": "Products to Track", "type": "main", "index": 0}]]},
+    "Products to Track": {"main": [[{"node": "Fetch Price Page", "type": "main", "index": 0}]]},
+    "Fetch Price Page": {"main": [[{"node": "Extract Price (AI)", "type": "main", "index": 0}]]},
+    "Extract Price (AI)": {"main": [[{"node": "Check vs Target", "type": "main", "index": 0}]]},
+    "Check vs Target": {"main": [[{"node": "Price Hit Target?", "type": "main", "index": 0}]]},
+    "Price Hit Target?": {
+      "main": [[{"node": "Send Price Alert", "type": "main", "index": 0}], []]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "o1000001-ffff-ffff-ffff-000000000015",
+  "tags": [{"name": "research"}, {"name": "price-tracking"}, {"name": "monitoring"}, {"name": "alerts"}],
+  "description": "Monitors product prices every 12 hours, uses Claude Haiku to extract prices from HTML, and alerts via Slack when prices hit your target. Edit the Products to Track node to monitor different tools/services."
+}

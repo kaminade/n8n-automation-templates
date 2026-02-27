@@ -1,0 +1,149 @@
+{
+  "name": "Smart Email Responder (Claude AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [{"mode": "everyMinute"}]
+        },
+        "filters": {
+          "readStatus": "unread",
+          "labels": ["INBOX"]
+        }
+      },
+      "id": "d1000001-0001-0001-0001-000000000001",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are an expert email assistant. Analyze this email and draft a professional reply.\n\nFrom: {{ $json.from }}\nSubject: {{ $json.subject }}\nEmail Body:\n{{ $json.text || $json.snippet }}\n\nTasks:\n1. Classify the email: [COLLABORATION / SPONSORSHIP / SUPPORT / NEWSLETTER / SPAM / PERSONAL / OTHER]\n2. Priority: [HIGH / MEDIUM / LOW]\n3. Draft a reply that:\n   - Matches the sender's tone\n   - Is concise (max 150 words)\n   - Ends with clear next steps\n   - Sounds human, not AI-generated\n\nReturn as JSON:\n{\n  'classification': '...',\n  'priority': '...',\n  'should_reply': true/false,\n  'draft_reply': '...',\n  'action_needed': '...'\n}"
+            }
+          ]
+        },
+        "options": {"maxTokens": 1000}
+      },
+      "id": "d1000001-0002-0002-0002-000000000002",
+      "name": "Analyze & Draft Reply",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [460, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.content[0].text;\nconst match = raw.match(/\\{[\\s\\S]*\\}/);\nconst analysis = JSON.parse(match[0]);\nconst email = $('Gmail Trigger').first().json;\n\nreturn [{\n  json: {\n    ...analysis,\n    original_from: email.from,\n    original_subject: email.subject,\n    original_message_id: email.id,\n    thread_id: email.threadId\n  }\n}];"
+      },
+      "id": "d1000001-0003-0003-0003-000000000003",
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.should_reply }}",
+              "rightValue": true,
+              "operator": {"type": "boolean", "operation": "true"}
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.classification }}",
+              "rightValue": "SPAM",
+              "operator": {"type": "string", "operation": "notEquals"}
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d1000001-0004-0004-0004-000000000004",
+      "name": "Should Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.original_from }}",
+        "subject": "Re: {{ $json.original_subject }}",
+        "message": "={{ $json.draft_reply }}",
+        "options": {
+          "threadId": "={{ $json.thread_id }}",
+          "appendAttribution": false
+        }
+      },
+      "id": "d1000001-0005-0005-0005-000000000005",
+      "name": "Send Reply (Review First!)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1120, 200],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail OAuth2"
+        }
+      },
+      "notes": "IMPORTANT: Change to 'Draft' mode first! Set options.createDraft=true to review before sending. Auto-send is risky."
+    },
+    {
+      "parameters": {
+        "channel": "email-digest",
+        "text": "📧 New email from {{ $json.original_from }}\n*Classification:* {{ $json.classification }} | *Priority:* {{ $json.priority }}\n*Subject:* {{ $json.original_subject }}\n*Action:* {{ $json.action_needed }}\n\n_Draft reply saved. Review and send manually._",
+        "otherOptions": {}
+      },
+      "id": "d1000001-0006-0006-0006-000000000006",
+      "name": "Notify via Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1120, 400],
+      "credentials": {
+        "slackApi": {
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [[{"node": "Analyze & Draft Reply", "type": "main", "index": 0}]]
+    },
+    "Analyze & Draft Reply": {
+      "main": [[{"node": "Parse Analysis", "type": "main", "index": 0}]]
+    },
+    "Parse Analysis": {
+      "main": [[{"node": "Should Reply?", "type": "main", "index": 0}]]
+    },
+    "Should Reply?": {
+      "main": [
+        [{"node": "Send Reply (Review First!)", "type": "main", "index": 0}],
+        [{"node": "Notify via Slack", "type": "main", "index": 0}]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "d1000001-ffff-ffff-ffff-000000000004",
+  "tags": [{"name": "email"}, {"name": "gmail"}, {"name": "claude-ai"}, {"name": "productivity"}],
+  "description": "Monitors Gmail inbox, uses Claude AI to classify emails and draft replies. Sends Slack notification for review. IMPORTANT: Enable draft mode before activating to avoid accidental sends."
+}

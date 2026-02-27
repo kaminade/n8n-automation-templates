@@ -1,0 +1,135 @@
+{
+  "name": "Auto-Draft Weekly Newsletter from RSS + AI",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "weeks", "weeksInterval": 1, "triggerAtDay": 1, "triggerAtHour": 6}]
+        }
+      },
+      "id": "g1000001-0001-0001-0001-000000000001",
+      "name": "Every Monday 6AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "feedUrl": "={{ $env.RSS_FEED_1 || 'https://n8n.io/blog/rss.xml' }}",
+        "options": {"limit": 20}
+      },
+      "id": "g1000001-0002-0002-0002-000000000002",
+      "name": "RSS Feed 1",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 150]
+    },
+    {
+      "parameters": {
+        "feedUrl": "={{ $env.RSS_FEED_2 || 'https://www.artificialintelligence-news.com/feed/' }}",
+        "options": {"limit": 20}
+      },
+      "id": "g1000001-0003-0003-0003-000000000003",
+      "name": "RSS Feed 2",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "feedUrl": "={{ $env.RSS_FEED_3 || 'https://feeds.feedburner.com/TechCrunch' }}",
+        "options": {"limit": 20}
+      },
+      "id": "g1000001-0004-0004-0004-000000000004",
+      "name": "RSS Feed 3",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 450]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex"
+      },
+      "id": "g1000001-0005-0005-0005-000000000005",
+      "name": "Merge Feeds",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst oneWeekAgo = new Date(Date.now() - 7*24*60*60*1000);\n\nconst weeklyArticles = items\n  .filter(item => new Date(item.json.pubDate || item.json.isoDate) > oneWeekAgo)\n  .sort((a, b) => new Date(b.json.pubDate) - new Date(a.json.pubDate))\n  .slice(0, 20)\n  .map(item => `Title: ${item.json.title}\\nSummary: ${item.json.contentSnippet?.substring(0, 300) || ''}\\nURL: ${item.json.link}`);\n\nconst currentDate = new Date();\nconst weekNum = Math.ceil(currentDate.getDate() / 7);\nconst month = currentDate.toLocaleString('en', {month: 'long'});\n\nreturn [{ json: { articles_text: weeklyArticles.join('\\n\\n---\\n\\n'), count: weeklyArticles.length, week_label: `${month} Week ${weekNum}` } }];"
+      },
+      "id": "g1000001-0006-0006-0006-000000000006",
+      "name": "Prepare Weekly Articles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "You are writing the weekly 'AI Automation Weekly' newsletter for a Japanese creator's English-speaking audience.\n\nBrand voice: Quiet confidence. Helpful, personal, never hyped. 65% casual, 70% simple.\nAudience: Non-technical professionals who want to learn AI automation (n8n, Make.com, etc.)\nWeek: {{ $json.week_label }}\n\nSource articles ({{ $json.count }} articles):\n{{ $json.articles_text }}\n\nWrite a complete newsletter issue:\n\n1. **Subject line** (max 55 chars, curiosity gap or specific value)\n2. **Preview text** (max 100 chars, complements subject)\n3. **Opening** (100-150 words, personal note from the author, ties to 200M journey)\n4. **This Week's Big Story** (200-250 words, main curated article with automation angle)\n5. **Quick Wins** (3 items, 50 words each: tool tip, workflow idea, resource)\n6. **Free Template of the Week** (describe an n8n/Make workflow readers can build, link to GitHub)\n7. **Community Spotlight** (fictional for now: 'Member X automated Y and saved Z hours')\n8. **Closing** (50 words, personal, forward-looking)\n\nReturn as JSON: { subject, preview, opening, big_story, quick_wins (array), template_feature, community_spotlight, closing }"
+            }
+          ]
+        },
+        "options": {"maxTokens": 4000}
+      },
+      "id": "g1000001-0007-0007-0007-000000000007",
+      "name": "Generate Newsletter Draft",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [1120, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.beehiiv.com/v2/publications/{{ $env.BEEHIIV_PUBLICATION_ID }}/posts",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{"name": "Authorization", "value": "Bearer {{ $env.BEEHIIV_API_KEY }}"}]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ const d = JSON.parse($json.content[0].text); ({ subject: d.subject, preview_text: d.preview, content: { free: `${d.opening}\\n\\n## This Week's Big Story\\n${d.big_story}\\n\\n## Quick Wins\\n${d.quick_wins.join('\\n')}\\n\\n## Free Template\\n${d.template_feature}\\n\\n${d.closing}` }, status: 'draft', audience: 'free' }) }}"
+      },
+      "id": "g1000001-0008-0008-0008-000000000008",
+      "name": "Save to Beehiiv as Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every Monday 6AM": {
+      "main": [[
+        {"node": "RSS Feed 1", "type": "main", "index": 0},
+        {"node": "RSS Feed 2", "type": "main", "index": 0},
+        {"node": "RSS Feed 3", "type": "main", "index": 0}
+      ]]
+    },
+    "RSS Feed 1": {"main": [[{"node": "Merge Feeds", "type": "main", "index": 0}]]},
+    "RSS Feed 2": {"main": [[{"node": "Merge Feeds", "type": "main", "index": 1}]]},
+    "RSS Feed 3": {"main": [[{"node": "Merge Feeds", "type": "main", "index": 2}]]},
+    "Merge Feeds": {"main": [[{"node": "Prepare Weekly Articles", "type": "main", "index": 0}]]},
+    "Prepare Weekly Articles": {"main": [[{"node": "Generate Newsletter Draft", "type": "main", "index": 0}]]},
+    "Generate Newsletter Draft": {"main": [[{"node": "Save to Beehiiv as Draft", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "g1000001-ffff-ffff-ffff-000000000007",
+  "tags": [{"name": "newsletter"}, {"name": "beehiiv"}, {"name": "rss"}, {"name": "automation"}],
+  "description": "Every Monday, pulls from 3 RSS feeds, filters last 7 days, uses Claude to write a complete branded newsletter draft, and saves to Beehiiv. Review and publish manually. Customize RSS_FEED_1/2/3 env vars."
+}

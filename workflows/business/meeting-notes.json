@@ -1,0 +1,91 @@
+{
+  "name": "Meeting Auto-Transcriber & Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-notes",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "m1000001-0001-0001-0001-000000000001",
+      "name": "Upload Audio/Video",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "notes": "Send audio file URL or binary in request body. Supports mp3, mp4, wav, m4a."
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{"name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}"}]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {"name": "model", "value": "whisper-1"},
+            {"name": "language", "value": "={{ $json.language || 'auto' }}"},
+            {"name": "response_format", "value": "verbose_json"}
+          ]
+        }
+      },
+      "id": "m1000001-0002-0002-0002-000000000002",
+      "name": "Whisper Transcription",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "notes": "Uses OpenAI Whisper. Cost: ~$0.006/minute. Much cheaper than human transcription."
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "model": "claude-3-5-sonnet-20241022",
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "Create comprehensive meeting notes from this transcript.\n\nMeeting: {{ $('Upload Audio/Video').first().json.meeting_name || 'Untitled Meeting' }}\nDate: {{ new Date().toLocaleDateString() }}\nParticipants: {{ $('Upload Audio/Video').first().json.participants || 'Unknown' }}\n\nTranscript:\n{{ $json.text }}\n\nCreate:\n1. **TL;DR** (2-3 sentences, what was decided and why it matters)\n2. **Attendees** (infer from transcript if not provided)\n3. **Agenda Items Covered** (bullet points)\n4. **Key Decisions Made** (numbered list, each with rationale)\n5. **Action Items** (table: Who | What | Deadline | Priority)\n6. **Open Questions** (items unresolved, needing follow-up)\n7. **Next Meeting** (suggested date, agenda)\n8. **Full Summary** (300-500 words)\n\nReturn as JSON: { tldr, attendees, agenda, decisions, action_items (array of {who, what, deadline, priority}), open_questions, next_meeting, summary }"
+            }
+          ]
+        },
+        "options": {"maxTokens": 3000}
+      },
+      "id": "m1000001-0003-0003-0003-000000000003",
+      "name": "Claude Meeting Notes",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.2,
+      "position": [680, 300],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, transcript_words: $('Whisper Transcription').first().json.words?.length, notes: JSON.parse($json.content[0].text) } }}"
+      },
+      "id": "m1000001-0004-0004-0004-000000000004",
+      "name": "Return Meeting Notes",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Upload Audio/Video": {"main": [[{"node": "Whisper Transcription", "type": "main", "index": 0}]]},
+    "Whisper Transcription": {"main": [[{"node": "Claude Meeting Notes", "type": "main", "index": 0}]]},
+    "Claude Meeting Notes": {"main": [[{"node": "Return Meeting Notes", "type": "main", "index": 0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "m1000001-ffff-ffff-ffff-000000000013",
+  "tags": [{"name": "business"}, {"name": "meetings"}, {"name": "whisper"}, {"name": "productivity"}],
+  "description": "Upload a meeting audio/video file, get back structured meeting notes with TL;DR, decisions, action items, and follow-ups. Uses OpenAI Whisper for transcription and Claude for intelligent summarization."
+}
